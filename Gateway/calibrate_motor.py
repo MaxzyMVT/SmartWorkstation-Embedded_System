@@ -76,7 +76,7 @@ def move_steps(hw: BaseHardware, steps: int, delay: float) -> None:
     hw.release_stepper()
 
 
-def update_env_file(travel_steps: int, step_delay: float) -> None:
+def update_env_file(travel_steps: int, step_delay: float, glare_cm: float) -> None:
     env_file = Path(__file__).resolve().parent / ".env"
     if not env_file.exists():
         example = Path(__file__).resolve().parent / ".env.example"
@@ -86,12 +86,16 @@ def update_env_file(travel_steps: int, step_delay: float) -> None:
 
     lines = content.splitlines()
     found_steps = False
+    found_glare = False
     found_delay = False
     new_lines = []
     for line in lines:
         if line.strip().startswith("CURTAIN_TRAVEL_STEPS="):
             new_lines.append(f"CURTAIN_TRAVEL_STEPS={travel_steps}")
             found_steps = True
+        elif line.strip().startswith("CURTAIN_GLARE_CM="):
+            new_lines.append(f"CURTAIN_GLARE_CM={glare_cm:.2f}")
+            found_glare = True
         elif line.strip().startswith("STEPPER_DELAY_S="):
             new_lines.append(f"STEPPER_DELAY_S={step_delay:.4f}")
             found_delay = True
@@ -101,7 +105,9 @@ def update_env_file(travel_steps: int, step_delay: float) -> None:
     if not found_steps:
         new_lines.append(f"CURTAIN_TRAVEL_STEPS={travel_steps}")
         new_lines.append("CURTAIN_CLOSED_CM=36.0")
-        new_lines.append("CURTAIN_GLARE_CM=17.0")
+
+    if not found_glare:
+        new_lines.append(f"CURTAIN_GLARE_CM={glare_cm:.2f}")
 
     if not found_delay:
         new_lines.append(f"STEPPER_DELAY_S={step_delay:.4f}")
@@ -110,6 +116,7 @@ def update_env_file(travel_steps: int, step_delay: float) -> None:
     speed_hz = 1.0 / step_delay if step_delay > 0 else 0
     print(f"\n[OK] Successfully saved configuration to {env_file}:")
     print(f"     CURTAIN_TRAVEL_STEPS = {travel_steps}")
+    print(f"     CURTAIN_GLARE_CM     = {glare_cm:.2f}")
     print(f"     STEPPER_DELAY_S      = {step_delay:.4f} (~{speed_hz:.0f} steps/s)")
 
 
@@ -150,6 +157,7 @@ def main() -> None:
     print("  +N / -N      : Step down (+) or up (-) by N steps (e.g., +500, -100)")
     print("  d / u        : Quick step down (+500) or up (-500)")
     print("  zero         : Set current position as 0.0 cm (Full OPEN axis origin)")
+    print("  setglare     : Mark current position as GLARE_SHIELD")
     print("  set36        : Mark current position as 36.0 cm (Full CLOSED)")
     print("  speed <val>  : Set step delay in seconds (e.g. 0.0010, 0.0012, 0.0015, 0.0020)")
     print("                 or presets: 'speed turbo' (1ms), 'speed fast' (1.2ms), 'speed normal' (1.5ms)")
@@ -166,7 +174,7 @@ def main() -> None:
             speed_hz = 1.0 / current_delay if current_delay > 0 else 0
 
             print(f"\n[Status] Position: {current_steps} steps (~{cur_cm:.2f} cm) | Speed: {current_delay*1000:.1f}ms ({speed_hz:.0f} steps/s) | Max: {total_travel_steps} steps | Glare: {glare_steps} steps")
-            cmd = input("Command [d/u/+N/-N/zero/set36/speed/goto/save/q] > ").strip().lower()
+            cmd = input("Command [d/u/+N/-N/zero/setglare/set36/speed/goto/save/q] > ").strip().lower()
 
             if not cmd:
                 continue
@@ -177,6 +185,17 @@ def main() -> None:
             elif cmd == "zero":
                 current_steps = 0
                 print("[OK] Position reset to 0 steps (0.0 cm: Full OPEN axis origin)")
+
+            elif cmd in ("setglare", "set_glare", "set17"):
+                if current_steps <= 0:
+                    print("[ERROR] Current step count must be > 0 to set as GLARE_SHIELD! Move curtain down first.")
+                    continue
+                if total_travel_steps <= 0:
+                    print("[ERROR] CURTAIN_TRAVEL_STEPS must be > 0.")
+                    continue
+                glare_cm = round((current_steps / total_travel_steps) * closed_cm, 2)
+                print(f"[SUCCESS] Calibrated Glare Shield = {current_steps} steps (~{glare_cm:.2f} cm, {glare_cm/closed_cm*100:.1f}%)!")
+                print("          Type 'save' to commit to Gateway/.env")
 
             elif cmd in ("set36", "set_closed", "setmax"):
                 if current_steps <= 0:
@@ -287,7 +306,7 @@ def main() -> None:
                     target_desc = "0.0 cm (OPEN)"
                 elif target in ("glare", "17", "shield"):
                     target_step = int(total_travel_steps * (glare_cm / closed_cm))
-                    target_desc = "17.0 cm (GLARE_SHIELD)"
+                    target_desc = f"{glare_cm:.1f} cm (GLARE_SHIELD)"
                 elif target in ("closed", "36", "close"):
                     target_step = total_travel_steps
                     target_desc = "36.0 cm (CLOSED)"
@@ -306,7 +325,7 @@ def main() -> None:
                 current_steps = target_step
 
             elif cmd == "save":
-                update_env_file(total_travel_steps, current_delay)
+                update_env_file(total_travel_steps, current_delay, glare_cm)
 
             else:
                 print(f"[!] Unknown command: {cmd}")
