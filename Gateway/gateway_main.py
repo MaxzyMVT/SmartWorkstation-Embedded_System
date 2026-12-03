@@ -274,16 +274,25 @@ class CurtainController(threading.Thread):
         "CLOSED": CURTAIN_TRAVEL_STEPS,                                  # 36 cm from axis (100%)
     }
 
-    def __init__(self, hw: BaseHardware, step_delay: float) -> None:
+    def __init__(self, hw: BaseHardware, step_delay: float, move_timeout_s: float = 0.0) -> None:
         super().__init__(daemon=True, name="curtain")
         self.hw = hw
         self.step_delay = step_delay
+        # M7 Safety Watchdog: optional fixed timeout via STEPPER_MOVE_TIMEOUT_S (>0),
+        # or adaptive timeout scaled to travel distance & step delay so normal moves never trip.
+        self.configured_timeout_s = move_timeout_s if move_timeout_s > 0 else float(os.getenv("STEPPER_MOVE_TIMEOUT_S", "0"))
         self.position = 0          # half-steps away from home (0 = fully OPEN)
         self.state = "HOMING"
         self._target = "OPEN"
         self._settled = ""         # last state fully reached
         self._cv = threading.Condition()
         self._halt = threading.Event()
+
+    def _compute_move_timeout_s(self, steps: int) -> float:
+        if self.configured_timeout_s > 0:
+            return self.configured_timeout_s
+        effective_step_s = max(self.step_delay, 0.0020)
+        return max(10.0, abs(steps) * effective_step_s * 3.0 + 5.0)
 
     def command(self, target: str) -> None:
         if target not in self.TARGET_STEPS:
@@ -300,22 +309,27 @@ class CurtainController(threading.Thread):
 
     def _home(self) -> None:
         if not self.hw.has_limit_switch():
-            # M7 Safety Stop: Software travel bounds (0..CURTAIN_TRAVEL_STEPS) with coil watchdog
+            # M7 Safety Stop: Software travel bounds (0..CURTAIN_TRAVEL_STEPS) with watchdog timeout & coil release
             self.hw.release_stepper()
             self.position = 0
             self._settled = self.state = "OPEN"
             log.info(
-                "Curtain initialized at 0 (OPEN) [M7: Software step bounds 0..%d (36 cm), Glare Shield: %d (17 cm) active]",
+                "Curtain initialized at 0 (OPEN) [M7: Software step bounds 0..%d (36 cm), Glare Shield: %d (17 cm), watchdog active]",
                 CURTAIN_TRAVEL_STEPS,
                 self.TARGET_STEPS["GLARE_SHIELD"],
             )
             return
 
+        home_timeout_s = self._compute_move_timeout_s(CURTAIN_TRAVEL_STEPS + 400)
+        home_deadline = time.monotonic() + home_timeout_s
         for _ in range(CURTAIN_TRAVEL_STEPS + 400):
             if self.hw.limit_switch_pressed():
                 break
             if self._halt.is_set():
                 return
+            if time.monotonic() > home_deadline:
+                log.error("M7 Safety Timeout: curtain homing exceeded %.1fs; assuming OPEN and de-energizing coils.", home_timeout_s)
+                break
             self.hw.step(-1)
             time.sleep(self.step_delay)
         else:
@@ -336,15 +350,25 @@ class CurtainController(threading.Thread):
                 break
 
             target_step = self.TARGET_STEPS.get(target, 0)
+            move_timeout_s = self._compute_move_timeout_s(target_step - self.position)
+            move_deadline = time.monotonic() + move_timeout_s
+            timed_out = False
+
             if self.position < target_step:
                 self.state = "CLOSING"
                 while self.position < target_step and self._target == target and not self._halt.is_set():
+                    if time.monotonic() > move_deadline:
+                        timed_out = True
+                        break
                     self.hw.step(+1)
                     self.position += 1
                     time.sleep(self.step_delay)
             elif self.position > target_step:
                 self.state = "OPENING"
                 while self.position > target_step and self._target == target and not self._halt.is_set():
+                    if time.monotonic() > move_deadline:
+                        timed_out = True
+                        break
                     if target_step == 0 and self.hw.limit_switch_pressed():
                         self.position = 0
                         break
@@ -352,9 +376,17 @@ class CurtainController(threading.Thread):
                     self.position -= 1
                     time.sleep(self.step_delay)
 
-            if self._target == target:
+            self.hw.release_stepper()  # M7 Safety Stop: always de-energise coils on idle or timeout
+            if timed_out:
+                log.warning(
+                    "M7 Safety Timeout: curtain move toward %s exceeded %.1fs at pos=%d/%d; coils de-energized.",
+                    target, move_timeout_s, self.position, target_step,
+                )
+                if self._target == target:
+                    self._settled = target
+                    self.state = "TIMEOUT_STOP"
+            elif self._target == target:
                 self._settled = self.state = target
-            self.hw.release_stepper()  # de-energise coils: no heat, no hum
 
 
 # ----------------------------------------------------------------------------
