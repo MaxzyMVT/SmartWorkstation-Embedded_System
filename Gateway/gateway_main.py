@@ -51,6 +51,19 @@ try:
 except ImportError as exc:  # pragma: no cover
     raise SystemExit("paho-mqtt (>=2.0) is required: pip install -r requirements.txt") from exc
 
+log = logging.getLogger("gateway")
+BASE_DIR = Path(__file__).resolve().parent
+
+# Load Gateway/.env BEFORE importing hardware_interface so calibrated
+# CURTAIN_TRAVEL_STEPS, CURTAIN_GLARE_CM, STEPPER_DELAY_S, LED_PWM_FREQ_HZ take effect.
+_env_path = BASE_DIR / ".env"
+if _env_path.exists():
+    for _line in _env_path.read_text(encoding="utf-8").splitlines():
+        _line = _line.strip()
+        if _line and not _line.startswith("#") and "=" in _line:
+            _k, _v = _line.split("=", 1)
+            os.environ.setdefault(_k.strip(), _v.strip().strip('"').strip("'"))
+
 from hardware_interface import (
     CURTAIN_CLOSED_CM,
     CURTAIN_GLARE_CM,
@@ -61,9 +74,6 @@ from hardware_interface import (
     create_hardware,
 )
 from train_ai_model import CLASS_INFO, FEATURE_NAMES, MODEL_PATH, train_and_save
-
-log = logging.getLogger("gateway")
-BASE_DIR = Path(__file__).resolve().parent
 
 TOPIC_NODE1 = "smart_workstation/node1"
 TOPIC_NODE2 = "smart_workstation/node2"
