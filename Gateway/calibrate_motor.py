@@ -138,10 +138,9 @@ def main() -> None:
     print("  SMART WORKSTATION - STEPPER MOTOR RANGE & SPEED CALIBRATION")
     print("=" * 70)
     print(f"  Mode:            {'MOCK SIMULATION' if mock_mode else 'PHYSICAL RASPBERRY PI GPIO'}")
-    print(f"  Closed Length:   {closed_cm:.1f} cm (Target: 100% travel)")
-    print(f"  Glare Shield:    {glare_cm:.1f} cm (Target: {glare_cm/closed_cm*100:.1f}% travel)")
-    print(f"  Full Open:       0.0 cm (Axis Origin / Home)")
-    print(f"  Current Config:  CURTAIN_TRAVEL_STEPS = {total_travel_steps} half-steps")
+    print(f"  Current Config:  CURTAIN_TRAVEL_STEPS = {total_travel_steps} half-steps (100% CLOSED)")
+    print(f"  Glare Shield:    {int(total_travel_steps * (glare_cm / closed_cm))} half-steps ({glare_cm/closed_cm*100:.1f}% travel)")
+    print(f"  Full Open:       0 half-steps (Axis Origin / Home)")
     print(f"  Current Speed:   STEPPER_DELAY_S = {current_delay:.4f} s (~{1/current_delay:.0f} steps/s)")
     print("=" * 70)
 
@@ -156,25 +155,24 @@ def main() -> None:
     print("Commands:")
     print("  +N / -N      : Step down (+) or up (-) by N steps (e.g., +500, -100)")
     print("  d / u        : Quick step down (+500) or up (-500)")
-    print("  zero         : Set current position as 0.0 cm (Full OPEN axis origin)")
+    print("  zero         : Set current position as 0 steps (Full OPEN axis origin)")
     print("  setglare     : Mark current position as GLARE_SHIELD")
-    print("  set36        : Mark current position as 36.0 cm (Full CLOSED)")
+    print("  setclosed    : Mark current position as Full CLOSED (100% travel)")
     print("  speed <val>  : Set step delay in seconds (e.g. 0.0010, 0.0012, 0.0015, 0.0020)")
     print("                 or presets: 'speed turbo' (1ms), 'speed fast' (1.2ms), 'speed normal' (1.5ms)")
-    print("  goto <pos>   : Travel to 'open' (0cm), 'glare' (17cm), or 'closed' (36cm)")
-    print("  save         : Save calibrated CURTAIN_TRAVEL_STEPS & STEPPER_DELAY_S to .env")
+    print("  goto <pos>   : Travel to 'open', 'glare', or 'closed'")
+    print("  save         : Save calibrated CURTAIN_TRAVEL_STEPS, GLARE_SHIELD & STEPPER_DELAY_S to .env")
     print("  q            : Quit and safely de-energize coils")
     print("=" * 70)
 
     try:
         while True:
-            steps_per_cm = (total_travel_steps / closed_cm) if closed_cm > 0 else 1.0
-            cur_cm = current_steps / steps_per_cm if steps_per_cm > 0 else 0.0
+            pct = (current_steps / total_travel_steps * 100.0) if total_travel_steps > 0 else 0.0
             glare_steps = int(total_travel_steps * (glare_cm / closed_cm))
             speed_hz = 1.0 / current_delay if current_delay > 0 else 0
 
-            print(f"\n[Status] Position: {current_steps} steps (~{cur_cm:.2f} cm) | Speed: {current_delay*1000:.1f}ms ({speed_hz:.0f} steps/s) | Max: {total_travel_steps} steps | Glare: {glare_steps} steps")
-            cmd = input("Command [d/u/+N/-N/zero/setglare/set36/speed/goto/save/q] > ").strip().lower()
+            print(f"\n[Status] Position: {current_steps} steps ({pct:.1f}%) | Speed: {current_delay*1000:.1f}ms ({speed_hz:.0f} steps/s) | Max: {total_travel_steps} steps | Glare: {glare_steps} steps")
+            cmd = input("Command [d/u/+N/-N/zero/setglare/setclosed/speed/goto/save/q] > ").strip().lower()
 
             if not cmd:
                 continue
@@ -184,7 +182,7 @@ def main() -> None:
 
             elif cmd == "zero":
                 current_steps = 0
-                print("[OK] Position reset to 0 steps (0.0 cm: Full OPEN axis origin)")
+                print("[OK] Position reset to 0 steps (Full OPEN axis origin)")
 
             elif cmd in ("setglare", "set_glare", "set17"):
                 if current_steps <= 0:
@@ -194,17 +192,17 @@ def main() -> None:
                     print("[ERROR] CURTAIN_TRAVEL_STEPS must be > 0.")
                     continue
                 glare_cm = round((current_steps / total_travel_steps) * closed_cm, 2)
-                print(f"[SUCCESS] Calibrated Glare Shield = {current_steps} steps (~{glare_cm:.2f} cm, {glare_cm/closed_cm*100:.1f}%)!")
+                print(f"[SUCCESS] Calibrated Glare Shield = {current_steps} steps ({glare_cm/closed_cm*100:.1f}%)!")
                 print("          Type 'save' to commit to Gateway/.env")
 
-            elif cmd in ("set36", "set_closed", "setmax"):
+            elif cmd in ("setclosed", "set36", "set_closed", "setmax"):
                 if current_steps <= 0:
-                    print("[ERROR] Current step count must be > 0 to set as 36.0 cm! Move curtain down first.")
+                    print("[ERROR] Current step count must be > 0 to set as Full CLOSED! Move curtain down first.")
                     continue
                 total_travel_steps = current_steps
                 glare_steps = int(total_travel_steps * (glare_cm / closed_cm))
-                print(f"[SUCCESS] Calibrated 36.0 cm = {total_travel_steps} steps!")
-                print(f"          Glare shield 17.0 cm = {glare_steps} steps (~{glare_cm/closed_cm*100:.1f}%)")
+                print(f"[SUCCESS] Calibrated Full CLOSED = {total_travel_steps} steps (100.0%)!")
+                print(f"          Glare shield = {glare_steps} steps ({glare_cm/closed_cm*100:.1f}%)")
                 print("          Type 'save' to commit to Gateway/.env")
 
             elif cmd.startswith("speed"):
@@ -297,27 +295,22 @@ def main() -> None:
             elif cmd.startswith("goto"):
                 parts = cmd.split()
                 if len(parts) < 2:
-                    print("[!] Usage: goto open | goto glare | goto closed | goto <cm>")
+                    print("[!] Usage: goto open | goto glare | goto closed")
                     continue
                 target = parts[1]
                 target_step = 0
                 if target in ("open", "0"):
                     target_step = 0
-                    target_desc = "0.0 cm (OPEN)"
+                    target_desc = "OPEN (0%)"
                 elif target in ("glare", "17", "shield"):
                     target_step = int(total_travel_steps * (glare_cm / closed_cm))
-                    target_desc = f"{glare_cm:.1f} cm (GLARE_SHIELD)"
+                    target_desc = f"GLARE_SHIELD ({glare_cm/closed_cm*100:.1f}%)"
                 elif target in ("closed", "36", "close"):
                     target_step = total_travel_steps
-                    target_desc = "36.0 cm (CLOSED)"
+                    target_desc = "CLOSED (100%)"
                 else:
-                    try:
-                        target_val_cm = float(target)
-                        target_step = int(target_val_cm * steps_per_cm)
-                        target_desc = f"{target_val_cm:.1f} cm"
-                    except ValueError:
-                        print("[!] Unknown target.")
-                        continue
+                    print("[!] Unknown target. Use: goto open | goto glare | goto closed")
+                    continue
 
                 delta = target_step - current_steps
                 print(f"Traveling to {target_desc} ({delta:+d} steps @ {current_delay*1000:.1f}ms)...")
