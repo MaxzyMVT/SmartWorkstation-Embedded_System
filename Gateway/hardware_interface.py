@@ -236,6 +236,7 @@ class RPiHardware(BaseHardware):
         self._led_duty = 0.0
         self._servo_angle = 85.0
         self._led_pwm = None
+        self._led_pwm_running = False
         self._lux_history: List[float] = []
         self._filtered_lux: float = 480.0
         self._last_valid_distance: float = 45.0
@@ -267,10 +268,10 @@ class RPiHardware(BaseHardware):
         for pin in (self.pins.STEPPER_IN1, self.pins.STEPPER_IN2, self.pins.STEPPER_IN3, self.pins.STEPPER_IN4):
             GPIO.setup(pin, GPIO.OUT, initial=GPIO.LOW)
 
-        # 4. LED PWM (defaults to 200 Hz to prevent RPi.GPIO software PWM jitter)
+        # 4. LED PWM (defaults to 200 Hz; only started when duty > 0 to avoid 0% software PWM glitches)
         GPIO.setup(self.pins.LED_PWM_PIN, GPIO.OUT, initial=GPIO.LOW)
         self._led_pwm = GPIO.PWM(self.pins.LED_PWM_PIN, LED_PWM_FREQ_HZ)
-        self._led_pwm.start(0.0)
+        self._led_pwm_running = False
 
     def read_distance_cm(self) -> float:
         # Collect up to 4 pings with 20ms transducer settling holdoff
@@ -409,8 +410,19 @@ class RPiHardware(BaseHardware):
     def set_led_duty(self, duty_pct: float) -> None:
         duty_pct = max(0.0, min(100.0, float(duty_pct)))
         self._led_duty = round(duty_pct, 1)
-        if self._led_pwm is not None:
-            self._led_pwm.ChangeDutyCycle(self._led_duty)
+        if self._led_pwm is None:
+            return
+        if self._led_duty <= 0.0:
+            if self._led_pwm_running:
+                self._led_pwm.stop()
+                self._led_pwm_running = False
+            GPIO.output(self.pins.LED_PWM_PIN, GPIO.LOW)
+        else:
+            if not self._led_pwm_running:
+                self._led_pwm.start(self._led_duty)
+                self._led_pwm_running = True
+            else:
+                self._led_pwm.ChangeDutyCycle(self._led_duty)
 
     def set_led_freq(self, freq_hz: int) -> None:
         if self._led_pwm is not None:
