@@ -231,6 +231,7 @@ class RPiHardware(BaseHardware):
 
         self.pins = pin_config or PinConfig()
         self._lock = threading.Lock()
+        self._stepper_lock = threading.Lock()
         self._step_phase = 0
         self._led_duty = 0.0
         self._servo_angle = 85.0
@@ -386,7 +387,7 @@ class RPiHardware(BaseHardware):
         return False
 
     def step(self, direction: int) -> None:
-        with self._lock:
+        with self._stepper_lock:
             if direction > 0:
                 self._step_phase = (self._step_phase + 1) % 8
             elif direction < 0:
@@ -399,7 +400,7 @@ class RPiHardware(BaseHardware):
             GPIO.output(self.pins.STEPPER_IN4, pattern[3])
 
     def release_stepper(self) -> None:
-        with self._lock:
+        with self._stepper_lock:
             GPIO.output(self.pins.STEPPER_IN1, GPIO.LOW)
             GPIO.output(self.pins.STEPPER_IN2, GPIO.LOW)
             GPIO.output(self.pins.STEPPER_IN3, GPIO.LOW)

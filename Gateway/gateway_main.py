@@ -381,8 +381,10 @@ class CurtainController(threading.Thread):
 
             if self.position < target_step:
                 if last_dir == -1 and self.step_delay > 0:
-                    self.hw.release_stepper()
-                    time.sleep(0.08)  # Settle rotor inertia before reversing direction
+                    time.sleep(0.08)  # Keep coils holding brake while rotor inertia settles
+                elif last_dir == 0 and self.step_delay > 0:
+                    self.hw.step(0)   # Lock rotor to current detent before first step
+                    time.sleep(0.015)
                 last_dir = +1
                 self.state = "CLOSING"
                 while self.position < target_step and self._target == target and not self._halt.is_set():
@@ -395,8 +397,10 @@ class CurtainController(threading.Thread):
                     steps_done += 1
             elif self.position > target_step:
                 if last_dir == +1 and self.step_delay > 0:
-                    self.hw.release_stepper()
-                    time.sleep(0.08)  # Settle rotor inertia before reversing direction
+                    time.sleep(0.08)  # Keep coils holding brake while rotor inertia settles
+                elif last_dir == 0 and self.step_delay > 0:
+                    self.hw.step(0)   # Lock rotor to current detent before first step
+                    time.sleep(0.015)
                 last_dir = -1
                 self.state = "OPENING"
                 while self.position > target_step and self._target == target and not self._halt.is_set():
