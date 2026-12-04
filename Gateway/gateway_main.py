@@ -816,6 +816,7 @@ class Gateway:
         self._break_until: Optional[float] = None
         self._break_active = False
         self._break_remaining_s = 0
+        self._sitting_offset_min: float = 0.0
 
         # Glare shield hysteresis hold (prevents motor oscillation when curtain shades the sensor)
         self.glare_hold_s = float(os.getenv("GLARE_HOLD_S", "180"))  # Hold shield for 3 minutes
@@ -899,7 +900,10 @@ class Gateway:
             self._seat_since = None
             return 0.0
         if snap["sitting_min"] is not None:
-            return float(snap["sitting_min"])
+            raw_min = float(snap["sitting_min"])
+            if raw_min < self._sitting_offset_min:
+                self._sitting_offset_min = 0.0
+            return max(0.0, raw_min - self._sitting_offset_min)
         if self._seat_since is None:  # Node 1 didn't send a duration: fall back to a local timer
             self._seat_since = time.monotonic()
         return (time.monotonic() - self._seat_since) / 60.0
@@ -1039,16 +1043,18 @@ class Gateway:
             if now_mono < self._break_until:
                 self._break_active = True
                 self._break_remaining_s = int(self._break_until - now_mono)
-                # Physical interlock: enforce curtain CLOSED and dim lamp during break
+                # Physical interlock: enforce curtain CLOSED; turn LED OFF if user stood up, dim 15% if still seated
                 self.curtain.command("CLOSED")
-                self.led_duty = 15.0
+                self.led_duty = 15.0 if snap["seat"] else 0.0
                 self.hw.set_led_duty(self.led_duty)
             else:
-                # Break completed: unlock workstation
+                # Break completed: unlock workstation and reset sitting interval baseline
                 self._break_active = False
                 self._break_remaining_s = 0
                 self._break_until = None
                 self._seat_since = time.monotonic()
+                if snap["sitting_min"] is not None:
+                    self._sitting_offset_min = float(snap["sitting_min"])
                 self._active_class = 0
                 self.curtain.command("OPEN")
                 log.info("Break interval complete! Workstation unlocked.")
