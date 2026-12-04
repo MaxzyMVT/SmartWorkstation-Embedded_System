@@ -351,8 +351,17 @@ class CurtainController(threading.Thread):
         self.state = "OPEN"
         log.info("Curtain homed (OPEN)")
 
+    def _step_delay_ramped(self, steps_done: int, ramp_steps: int = 60) -> float:
+        """Soft-start acceleration ramp to prevent 28BYJ-48 missed steps on start/reversal."""
+        if self.step_delay <= 0 or steps_done >= ramp_steps:
+            return self.step_delay
+        start_delay = max(self.step_delay * 2.5, 0.0028)
+        frac = steps_done / float(ramp_steps)
+        return start_delay - (start_delay - self.step_delay) * frac
+
     def run(self) -> None:
         self._home()
+        last_dir = 0
         while not self._halt.is_set():
             with self._cv:
                 while not self._halt.is_set():
@@ -368,8 +377,13 @@ class CurtainController(threading.Thread):
             move_timeout_s = self._compute_move_timeout_s(target_step - self.position)
             move_deadline = time.monotonic() + move_timeout_s
             timed_out = False
+            steps_done = 0
 
             if self.position < target_step:
+                if last_dir == -1 and self.step_delay > 0:
+                    self.hw.release_stepper()
+                    time.sleep(0.08)  # Settle rotor inertia before reversing direction
+                last_dir = +1
                 self.state = "CLOSING"
                 while self.position < target_step and self._target == target and not self._halt.is_set():
                     if time.monotonic() > move_deadline:
@@ -377,8 +391,13 @@ class CurtainController(threading.Thread):
                         break
                     self.hw.step(+1)
                     self.position += 1
-                    time.sleep(self.step_delay)
+                    time.sleep(self._step_delay_ramped(steps_done))
+                    steps_done += 1
             elif self.position > target_step:
+                if last_dir == +1 and self.step_delay > 0:
+                    self.hw.release_stepper()
+                    time.sleep(0.08)  # Settle rotor inertia before reversing direction
+                last_dir = -1
                 self.state = "OPENING"
                 while self.position > target_step and self._target == target and not self._halt.is_set():
                     if time.monotonic() > move_deadline:
@@ -389,7 +408,8 @@ class CurtainController(threading.Thread):
                         break
                     self.hw.step(-1)
                     self.position -= 1
-                    time.sleep(self.step_delay)
+                    time.sleep(self._step_delay_ramped(steps_done))
+                    steps_done += 1
 
             self.hw.release_stepper()  # M7 Safety Stop: always de-energise coils on idle or timeout
             if timed_out:
@@ -401,6 +421,7 @@ class CurtainController(threading.Thread):
                     self._timed_out_target = target
                     self.state = "TIMEOUT_STOP"
             elif self._target == target and self.position == target_step:
+                last_dir = 0
                 self.state = target
 
 
