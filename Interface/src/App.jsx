@@ -450,11 +450,11 @@ export default function App() {
         
         {/* Card 1: Study Session Time */}
         <div className={`rounded-2xl p-4 sm:p-5 border flex flex-col justify-between transition-colors shadow-sm min-h-[200px] sm:min-h-[220px] ${
-          sittingMin > 60 ? 'bg-[#FFF0F2] border-[#FFCBD3]' : 'bg-white border-slate-100'
+          sittingMin >= 50 ? 'bg-[#FFF0F2] border-[#FFCBD3]' : 'bg-white border-slate-100'
         }`}>
           <div className="flex items-center gap-2.5 font-bold text-base sm:text-lg">
             <div className={`p-2 rounded-lg border ${
-              sittingMin > 60 ? 'bg-[#FFF0F2] text-rose-500 border-[#FFCBD3]' : 'bg-[#E5FDEB] text-[#22C55E] border-green-200'
+              sittingMin >= 50 ? 'bg-[#FFF0F2] text-rose-500 border-[#FFCBD3]' : 'bg-[#E5FDEB] text-[#22C55E] border-green-200'
             }`}>
               <Clock size={20} />
             </div>
@@ -473,17 +473,17 @@ export default function App() {
 
           <div className="rounded-xl p-2.5 bg-[#F4F7F9] flex flex-col justify-center">
             <div className="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase mb-1">
-              <span>Goal: &lt;60 min</span>
-              <span className={sittingMin > 60 ? 'text-rose-600' : 'text-slate-500'}>
-                {sittingMin > 60 ? 'Break Due' : 'Active'}
+              <span>Goal: &lt;50 min</span>
+              <span className={sittingMin >= 50 ? 'text-rose-600' : 'text-slate-500'}>
+                {sittingMin >= 50 ? 'Break Due' : 'Active'}
               </span>
             </div>
             <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
               <div 
                 className={`h-full rounded-full transition-all duration-500 ${
-                  sittingMin > 60 ? 'bg-rose-500' : 'bg-emerald-500'
+                  sittingMin >= 50 ? 'bg-rose-500' : 'bg-emerald-500'
                 }`}
-                style={{ width: `${Math.min(100, (sittingMin / 60) * 100)}%` }}
+                style={{ width: `${Math.min(100, (sittingMin / 50) * 100)}%` }}
               ></div>
             </div>
           </div>
