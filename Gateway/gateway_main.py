@@ -27,6 +27,7 @@ Systemd Service Management (Raspberry Pi auto-start daemon):
 from __future__ import annotations
 
 import argparse
+from collections import deque
 import json
 import logging
 import os
@@ -294,7 +295,7 @@ class CurtainController(threading.Thread):
         self.position = 0          # half-steps away from home (0 = fully OPEN)
         self.state = "HOMING"
         self._target = "OPEN"
-        self._settled = ""         # last state fully reached
+        self._timed_out_target: Optional[str] = None
         self._cv = threading.Condition()
         self._halt = threading.Event()
 
@@ -310,6 +311,7 @@ class CurtainController(threading.Thread):
         with self._cv:
             if target != self._target:
                 self._target = target
+                self._timed_out_target = None
                 self._cv.notify()
 
     def stop(self) -> None:
@@ -322,7 +324,7 @@ class CurtainController(threading.Thread):
             # M7 Safety Stop: Software travel bounds (0..CURTAIN_TRAVEL_STEPS) with watchdog timeout & coil release
             self.hw.release_stepper()
             self.position = 0
-            self._settled = self.state = "OPEN"
+            self.state = "OPEN"
             log.info(
                 "Curtain initialized at 0 (OPEN) [M7: Software step bounds 0..%d (36 cm), Glare Shield: %d (17 cm), watchdog active]",
                 CURTAIN_TRAVEL_STEPS,
@@ -346,16 +348,19 @@ class CurtainController(threading.Thread):
             log.error("Curtain homing: limit switch never triggered; assuming OPEN. Check wiring.")
         self.hw.release_stepper()
         self.position = 0
-        self._settled = self.state = "OPEN"
+        self.state = "OPEN"
         log.info("Curtain homed (OPEN)")
 
     def run(self) -> None:
         self._home()
         while not self._halt.is_set():
             with self._cv:
-                while self._target == self._settled and not self._halt.is_set():
+                while not self._halt.is_set():
+                    target = self._target
+                    target_step = self.TARGET_STEPS.get(target, 0)
+                    if self.position != target_step and self._timed_out_target != target:
+                        break
                     self._cv.wait(0.5)
-                target = self._target
             if self._halt.is_set():
                 break
 
@@ -393,10 +398,10 @@ class CurtainController(threading.Thread):
                     target, move_timeout_s, self.position, target_step,
                 )
                 if self._target == target:
-                    self._settled = target
+                    self._timed_out_target = target
                     self.state = "TIMEOUT_STOP"
-            elif self._target == target:
-                self._settled = self.state = target
+            elif self._target == target and self.position == target_step:
+                self.state = target
 
 
 # ----------------------------------------------------------------------------
@@ -791,6 +796,12 @@ class Gateway:
         self.glare_hold_s = float(os.getenv("GLARE_HOLD_S", "180"))  # Hold shield for 3 minutes
         self._glare_shield_until: Optional[float] = None
 
+        # Posture anti-spike filter & sustained duration timer before sending alerts
+        self.posture_hold_s = float(os.getenv("POSTURE_HOLD_S", "10.0"))
+        self._posture_bad_since: Optional[float] = None
+        self._posture_bad_class: Optional[int] = None
+        self._dist_window: "deque[float]" = deque(maxlen=5)
+
         self.mqtt_connected = threading.Event()
         self.mqtt = self._make_mqtt()
 
@@ -898,27 +909,31 @@ class Gateway:
                 self._glare_shield_until = None
                 self.curtain.command("OPEN")
 
-            # Closed-loop: gently regulate LED towards ~270 Lux ergonomic baseline
-            curr_lux = self._last_lux if self._last_lux is not None else 275.0
-            if curr_lux < 255.0:
+            # Closed-loop: gently regulate LED towards >=200 Lux ergonomic baseline
+            curr_lux = self._last_lux if self._last_lux is not None else 220.0
+            if curr_lux < 205.0:
                 self.led_duty = min(100.0, self.led_duty + LED_STEP_PCT)
-            elif curr_lux > 310.0:
+            elif curr_lux > 300.0:
                 self.led_duty = max(0.0, self.led_duty - LED_STEP_PCT)
-        elif class_id == 1:      # LOW_LIGHT (< 250 Lux)
+        elif class_id == 1:      # LOW_LIGHT (< 200 Lux)
             self._glare_shield_until = None  # If room genuinely darkens, cancel glare shield
             self.curtain.command("OPEN")
             self.led_duty = min(100.0, self.led_duty + LED_STEP_PCT * 2)
         elif class_id == 2:      # HARSH_GLARE (> 750 Lux)
             # Arm/extend hysteresis latch for 3 minutes
             self._glare_shield_until = now_mono + self.glare_hold_s
-            self.curtain.command("GLARE_SHIELD")  # Lower curtain to 17 cm glare shield (47.2%)
+            self.curtain.command("GLARE_SHIELD")  # Lower curtain to glare shield position
             self.led_duty = max(0.0, self.led_duty - LED_STEP_PCT * 2)
-        elif class_id == 3:      # TEXT_NECK_TOO_CLOSE (< 28 cm)
+        elif class_id in (3, 4): # Posture alerts: never alter curtain; require sustained violation to notify
             servo = SERVO_NUDGE_DEG
-            self.alerts.notify(class_id, "Posture Alert", "Head too close (<28cm)! Straighten your neck and sit back.")
-        elif class_id == 4:      # SLOUCH_TOO_FAR (> 140 cm)
-            servo = SERVO_NUDGE_DEG
-            self.alerts.notify(class_id, "Posture Alert", "Slouching too far back (>140cm)! Align your spine upright.")
+            if self._posture_bad_class != class_id or self._posture_bad_since is None:
+                self._posture_bad_class = class_id
+                self._posture_bad_since = now_mono
+            elif now_mono - self._posture_bad_since >= self.posture_hold_s:
+                if class_id == 3:
+                    self.alerts.notify(class_id, "Posture Alert", "Head too close (<28cm)! Straighten your neck and sit back.")
+                else:
+                    self.alerts.notify(class_id, "Posture Alert", "Slouching too far back (>140cm)! Align your spine upright.")
         elif class_id == 5:      # BREAK_TIMER_REACHED (>= 50 min)
             self._glare_shield_until = None
             self.curtain.command("CLOSED")  # Complete physical barrier for break
@@ -935,6 +950,10 @@ class Gateway:
             self.curtain.command("CLOSED")  # Lower curtain to shield from cold AC draft or heat
             self.alerts.notify(class_id, "Thermal Discomfort", "Room temperature outside comfort range (<22°C or >32°C). Curtain closed.")
 
+        if class_id not in (3, 4):
+            self._posture_bad_class = None
+            self._posture_bad_since = None
+
         if not seat:
             self.led_duty = min(self.led_duty, LED_IDLE_CAP_PCT)
         self.hw.set_led_duty(self.led_duty)
@@ -944,7 +963,14 @@ class Gateway:
 
     def _cycle(self) -> None:
         snap = self.registry.snapshot()
-        distance, fallback_lux = self._read_local()
+        raw_distance, fallback_lux = self._read_local()
+        # Rolling median filter over 5 cycles to reject single ultrasonic echo spikes
+        if raw_distance < 250.0:
+            self._dist_window.append(raw_distance)
+            ordered = sorted(self._dist_window)
+            distance = ordered[len(ordered) // 2]
+        else:
+            distance = raw_distance
         local_temp = self.hw.read_temp_c()
 
         # Temperature: local DS18B20 1-Wire on RPi (GPIO 4), fall back to Node 2 or default
@@ -1015,7 +1041,7 @@ class Gateway:
             else:
                 self._actuate(self._active_class, snap["seat"])  # M2, closed loop
 
-        if changed and self._active_class != 0:
+        if changed and self._active_class not in (0, 3, 4):
             info = CLASS_INFO[self._active_class]
             self.alerts.notify(self._active_class, f"Smart Workstation: {info['name']}", info["advice"])
 

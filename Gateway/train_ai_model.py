@@ -17,11 +17,11 @@ Feature Vector (6 Features):
     5: sitting_duration_min (Continuous sitting duration, minutes)
 
 Classes:
-    0: OPTIMAL_STUDY        - Posture (35-140cm) and lighting (260-700 Lux) are ergonomic
-    1: LOW_LIGHT            - Lux < 250 Lux (Workspace too dim; boost LED to 100%)
-    2: HARSH_GLARE          - Lux > 750 Lux (Excess ambient glare; lower curtain shield to 17cm / 47%, turn off LED)
+    0: OPTIMAL_STUDY        - Posture (35-140cm) and lighting (200-750 Lux) are ergonomic
+    1: LOW_LIGHT            - Lux < 200 Lux (Workspace too dim; boost LED to 100%)
+    2: HARSH_GLARE          - Lux > 750 Lux (Excess ambient glare; lower curtain shield to glare position, turn off LED)
     3: TEXT_NECK_TOO_CLOSE  - Distance < 28cm (Head too close to book/screen; posture warning)
-    4: SLOUCH_TOO_FAR       - Distance > 145cm while seated (Slouching excessively backward)
+    4: SLOUCH_TOO_FAR       - Distance > 140cm while seated (Slouching excessively backward)
     5: BREAK_TIMER_REACHED  - Duration >= 50 min (Prolonged study; close curtain 100% for break)
     6: AWAY                 - Presence == 0 (User left desk; curtain open, LED 0% standby)
 """
@@ -61,13 +61,13 @@ FEATURE_NAMES = [
 CLASS_DEFINITIONS = {
     0: {
         "name": "OPTIMAL_STUDY",
-        "action": "Curtain OPEN (0%); Closed-loop LED ~270 Lux; Normal ergonomics",
+        "action": "Curtain OPEN (0%); Closed-loop LED >=200 Lux; Normal ergonomics",
         "advice": "Posture and study environment are optimal. Keep it up!",
     },
     1: {
         "name": "LOW_LIGHT",
         "action": "Curtain OPEN (0%); Boost LED PWM to 100% to illuminate workspace",
-        "advice": "Workspace too dark (<250 Lux). Boosting desk lighting to 100%.",
+        "advice": "Workspace too dark (<200 Lux). Boosting desk lighting to 100%.",
     },
     2: {
         "name": "HARSH_GLARE",
@@ -135,14 +135,14 @@ def generate_synthetic_workstation_data(samples_per_class: int = 1500, random_st
 
     # -------------------------------------------------------------------------
     # Class 0: OPTIMAL_STUDY
-    # Ergonomic distance (35-140cm), proper lighting (260-700 Lux), 22-32°C (Thai comfort standard), <48dB, <45min
+    # Ergonomic distance (30-140cm), proper lighting (200-745 Lux), 22-32°C (Thai comfort standard), <48dB, <45min
     # -------------------------------------------------------------------------
     presence_0 = np.ones(samples_per_class)
-    dist_0 = rng.uniform(low=35.0, high=140.0, size=samples_per_class)
-    lux_0 = rng.uniform(low=260.0, high=700.0, size=samples_per_class)
-    temp_0 = rng.uniform(low=22.2, high=31.8, size=samples_per_class)
-    sound_0 = rng.normal(loc=36.0, scale=4.0, size=samples_per_class).clip(25.0, 48.0)
-    dur_0 = rng.uniform(low=0.5, high=45.0, size=samples_per_class)
+    dist_0 = rng.uniform(low=30.0, high=140.0, size=samples_per_class)
+    lux_0 = rng.uniform(low=200.0, high=745.0, size=samples_per_class)
+    temp_0 = rng.uniform(low=22.1, high=31.9, size=samples_per_class)
+    sound_0 = rng.normal(loc=36.0, scale=4.5, size=samples_per_class).clip(25.0, 50.0)
+    dur_0 = rng.uniform(low=0.5, high=46.0, size=samples_per_class)
 
     x_0 = np.column_stack([presence_0, dist_0, lux_0, temp_0, sound_0, dur_0])
     y_0 = np.zeros(samples_per_class, dtype=int)
@@ -151,14 +151,14 @@ def generate_synthetic_workstation_data(samples_per_class: int = 1500, random_st
 
     # -------------------------------------------------------------------------
     # Class 1: LOW_LIGHT
-    # Workspace illumination < 250 Lux (Too dim for ergonomic study)
+    # Workspace illumination < 200 Lux (Too dim for ergonomic study)
     # -------------------------------------------------------------------------
     presence_1 = np.ones(samples_per_class)
-    dist_1 = rng.uniform(low=35.0, high=140.0, size=samples_per_class)
-    lux_1 = rng.uniform(low=20.0, high=245.0, size=samples_per_class)
-    temp_1 = rng.uniform(low=22.2, high=31.8, size=samples_per_class)
-    sound_1 = rng.normal(loc=36.0, scale=4.0, size=samples_per_class).clip(25.0, 48.0)
-    dur_1 = rng.uniform(low=0.5, high=45.0, size=samples_per_class)
+    dist_1 = rng.uniform(low=30.0, high=140.0, size=samples_per_class)
+    lux_1 = rng.uniform(low=15.0, high=192.0, size=samples_per_class)
+    temp_1 = rng.uniform(low=22.1, high=31.9, size=samples_per_class)
+    sound_1 = rng.normal(loc=36.0, scale=4.5, size=samples_per_class).clip(25.0, 50.0)
+    dur_1 = rng.uniform(low=0.5, high=46.0, size=samples_per_class)
 
     x_1 = np.column_stack([presence_1, dist_1, lux_1, temp_1, sound_1, dur_1])
     y_1 = np.ones(samples_per_class, dtype=int)
@@ -170,11 +170,11 @@ def generate_synthetic_workstation_data(samples_per_class: int = 1500, random_st
     # Ambient illumination > 750 Lux (Harsh overhead glare / window reflection)
     # -------------------------------------------------------------------------
     presence_2 = np.ones(samples_per_class)
-    dist_2 = rng.uniform(low=35.0, high=140.0, size=samples_per_class)
-    lux_2 = rng.uniform(low=760.0, high=2200.0, size=samples_per_class)
-    temp_2 = rng.uniform(low=22.2, high=31.8, size=samples_per_class)
-    sound_2 = rng.normal(loc=36.0, scale=4.0, size=samples_per_class).clip(25.0, 48.0)
-    dur_2 = rng.uniform(low=0.5, high=45.0, size=samples_per_class)
+    dist_2 = rng.uniform(low=30.0, high=140.0, size=samples_per_class)
+    lux_2 = rng.uniform(low=755.0, high=2200.0, size=samples_per_class)
+    temp_2 = rng.uniform(low=22.1, high=31.9, size=samples_per_class)
+    sound_2 = rng.normal(loc=36.0, scale=4.5, size=samples_per_class).clip(25.0, 50.0)
+    dur_2 = rng.uniform(low=0.5, high=46.0, size=samples_per_class)
 
     x_2 = np.column_stack([presence_2, dist_2, lux_2, temp_2, sound_2, dur_2])
     y_2 = np.full(samples_per_class, 2, dtype=int)
@@ -186,11 +186,11 @@ def generate_synthetic_workstation_data(samples_per_class: int = 1500, random_st
     # Distance < 28cm (Head hunched forward toward book / screen)
     # -------------------------------------------------------------------------
     presence_3 = np.ones(samples_per_class)
-    dist_3 = rng.uniform(low=10.0, high=27.5, size=samples_per_class)
-    lux_3 = rng.uniform(low=260.0, high=700.0, size=samples_per_class)
-    temp_3 = rng.normal(loc=24.5, scale=1.5, size=samples_per_class).clip(21.0, 28.0)
-    sound_3 = rng.normal(loc=37.0, scale=5.0, size=samples_per_class).clip(28.0, 52.0)
-    dur_3 = rng.uniform(low=1.0, high=48.0, size=samples_per_class)
+    dist_3 = rng.uniform(low=10.0, high=27.8, size=samples_per_class)
+    lux_3 = rng.uniform(low=200.0, high=740.0, size=samples_per_class)
+    temp_3 = rng.normal(loc=24.5, scale=1.5, size=samples_per_class).clip(22.1, 31.5)
+    sound_3 = rng.normal(loc=37.0, scale=5.0, size=samples_per_class).clip(28.0, 54.0)
+    dur_3 = rng.uniform(low=1.0, high=46.0, size=samples_per_class)
 
     x_3 = np.column_stack([presence_3, dist_3, lux_3, temp_3, sound_3, dur_3])
     y_3 = np.full(samples_per_class, 3, dtype=int)
@@ -202,11 +202,11 @@ def generate_synthetic_workstation_data(samples_per_class: int = 1500, random_st
     # Distance > 140cm (Slouching excessively backward)
     # -------------------------------------------------------------------------
     presence_4 = np.ones(samples_per_class)
-    dist_4 = rng.uniform(low=145.0, high=210.0, size=samples_per_class)
-    lux_4 = rng.uniform(low=260.0, high=700.0, size=samples_per_class)
-    temp_4 = rng.normal(loc=24.8, scale=1.4, size=samples_per_class).clip(21.0, 28.5)
+    dist_4 = rng.uniform(low=141.0, high=210.0, size=samples_per_class)
+    lux_4 = rng.uniform(low=200.0, high=740.0, size=samples_per_class)
+    temp_4 = rng.normal(loc=24.8, scale=1.4, size=samples_per_class).clip(22.1, 31.5)
     sound_4 = rng.normal(loc=38.0, scale=5.0, size=samples_per_class).clip(28.0, 54.0)
-    dur_4 = rng.uniform(low=1.0, high=48.0, size=samples_per_class)
+    dur_4 = rng.uniform(low=1.0, high=46.0, size=samples_per_class)
 
     x_4 = np.column_stack([presence_4, dist_4, lux_4, temp_4, sound_4, dur_4])
     y_4 = np.full(samples_per_class, 4, dtype=int)
@@ -218,10 +218,10 @@ def generate_synthetic_workstation_data(samples_per_class: int = 1500, random_st
     # Duration >= 50 minutes (Continuous prolonged sitting study)
     # -------------------------------------------------------------------------
     presence_5 = np.ones(samples_per_class)
-    dist_5 = rng.uniform(low=35.0, high=140.0, size=samples_per_class)
-    lux_5 = rng.uniform(low=260.0, high=700.0, size=samples_per_class)
-    temp_5 = rng.normal(loc=24.5, scale=1.5, size=samples_per_class).clip(21.0, 28.5)
-    sound_5 = rng.normal(loc=36.0, scale=4.0, size=samples_per_class).clip(26.0, 50.0)
+    dist_5 = rng.uniform(low=30.0, high=140.0, size=samples_per_class)
+    lux_5 = rng.uniform(low=200.0, high=745.0, size=samples_per_class)
+    temp_5 = rng.normal(loc=24.5, scale=1.5, size=samples_per_class).clip(22.1, 31.5)
+    sound_5 = rng.normal(loc=36.0, scale=4.0, size=samples_per_class).clip(26.0, 52.0)
     dur_5 = rng.uniform(low=50.0, high=120.0, size=samples_per_class)
 
     x_5 = np.column_stack([presence_5, dist_5, lux_5, temp_5, sound_5, dur_5])
@@ -250,11 +250,11 @@ def generate_synthetic_workstation_data(samples_per_class: int = 1500, random_st
     # Sustained noise > 68 dB while seated (Thai/WHO acoustic disruption standard)
     # -------------------------------------------------------------------------
     presence_7 = np.ones(samples_per_class)
-    dist_7 = rng.uniform(low=35.0, high=140.0, size=samples_per_class)
-    lux_7 = rng.uniform(low=260.0, high=700.0, size=samples_per_class)
-    temp_7 = rng.uniform(low=22.2, high=31.8, size=samples_per_class)
-    sound_7 = rng.uniform(low=68.0, high=92.0, size=samples_per_class)
-    dur_7 = rng.uniform(low=0.5, high=45.0, size=samples_per_class)
+    dist_7 = rng.uniform(low=30.0, high=140.0, size=samples_per_class)
+    lux_7 = rng.uniform(low=200.0, high=745.0, size=samples_per_class)
+    temp_7 = rng.uniform(low=22.1, high=31.9, size=samples_per_class)
+    sound_7 = rng.uniform(low=66.5, high=92.0, size=samples_per_class)
+    dur_7 = rng.uniform(low=0.5, high=46.0, size=samples_per_class)
 
     x_7 = np.column_stack([presence_7, dist_7, lux_7, temp_7, sound_7, dur_7])
     y_7 = np.full(samples_per_class, 7, dtype=int)
@@ -266,23 +266,30 @@ def generate_synthetic_workstation_data(samples_per_class: int = 1500, random_st
     # Seated, Temp < 22°C (over-chilled AC) or > 32°C (heat stress) (Thai workplace comfort)
     # -------------------------------------------------------------------------
     presence_8 = np.ones(samples_per_class)
-    dist_8 = rng.uniform(low=35.0, high=140.0, size=samples_per_class)
-    lux_8 = rng.uniform(low=260.0, high=700.0, size=samples_per_class)
+    dist_8 = rng.uniform(low=30.0, high=140.0, size=samples_per_class)
+    lux_8 = rng.uniform(low=200.0, high=745.0, size=samples_per_class)
     half = samples_per_class // 2
-    temp_cold = rng.uniform(low=14.0, high=21.8, size=half)
-    temp_hot = rng.uniform(low=32.2, high=40.0, size=samples_per_class - half)
+    temp_cold = rng.uniform(low=14.0, high=21.9, size=half)
+    temp_hot = rng.uniform(low=32.1, high=40.0, size=samples_per_class - half)
     temp_8 = np.concatenate([temp_cold, temp_hot])
     sound_8 = rng.normal(loc=36.0, scale=4.0, size=samples_per_class).clip(25.0, 55.0)
-    dur_8 = rng.uniform(low=0.5, high=45.0, size=samples_per_class)
+    dur_8 = rng.uniform(low=0.5, high=46.0, size=samples_per_class)
 
     x_8 = np.column_stack([presence_8, dist_8, lux_8, temp_8, sound_8, dur_8])
     y_8 = np.full(samples_per_class, 8, dtype=int)
     x_list.append(x_8)
     y_list.append(y_8)
 
-    # Combine and shuffle
+    # Combine, inject realistic hardware sensor measurement jitter, and shuffle
     x = np.vstack(x_list)
     y = np.concatenate(y_list)
+
+    # Realistic hardware noise (HC-SR04 ±2.2cm, BH1750 ±9 Lux, DS18B20 ±0.4°C, KY-037 ±2.2dB, Timer ±1.2m)
+    x[:, 1] = np.clip(x[:, 1] + rng.normal(0.0, 2.2, size=len(y)), 2.0, 300.0)
+    x[:, 2] = np.clip(x[:, 2] + rng.normal(0.0, 9.0, size=len(y)), 0.0, 5000.0)
+    x[:, 3] = np.clip(x[:, 3] + rng.normal(0.0, 0.4, size=len(y)), 5.0, 50.0)
+    x[:, 4] = np.clip(x[:, 4] + rng.normal(0.0, 2.2, size=len(y)), 20.0, 110.0)
+    x[:, 5] = np.where(x[:, 0] == 1, np.clip(x[:, 5] + rng.normal(0.0, 1.2, size=len(y)), 0.0, 180.0), 0.0)
 
     shuffle_idx = rng.permutation(len(y))
     return x[shuffle_idx], y[shuffle_idx]
@@ -455,11 +462,11 @@ if __name__ == "__main__":
 
     # Test cases
     test_cases = [
-        {"name": "Ergonomic study (close)", "features": (1, 45.0, 320.0, 24.5, 35.0, 20.0)},
-        {"name": "Ergonomic study (normal sitting 120cm, 275 Lux)", "features": (1, 120.0, 275.0, 24.5, 35.0, 20.0)},
+        {"name": "Ergonomic study (close)", "features": (1, 45.0, 220.0, 24.5, 35.0, 20.0)},
+        {"name": "Ergonomic study (normal sitting 120cm, 210 Lux)", "features": (1, 120.0, 210.0, 24.5, 35.0, 20.0)},
         {"name": "Text neck (slouching forward)", "features": (1, 20.0, 320.0, 24.5, 35.0, 20.0)},
         {"name": "Slouching too far back (>140cm)", "features": (1, 160.0, 320.0, 24.5, 35.0, 20.0)},
-        {"name": "Dark room (<250 Lux)", "features": (1, 85.0, 80.0, 24.5, 35.0, 20.0)},
+        {"name": "Dark room (<200 Lux)", "features": (1, 85.0, 80.0, 24.5, 35.0, 20.0)},
         {"name": "Harsh glare room (>750 Lux)", "features": (1, 85.0, 1100.0, 24.5, 35.0, 20.0)},
         {"name": "Break timer elapsed (55 min)", "features": (1, 85.0, 320.0, 24.5, 35.0, 55.0)},
         {"name": "User away", "features": (0, 180.0, 300.0, 25.0, 35.0, 0.0)},

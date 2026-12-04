@@ -23,7 +23,7 @@ import { subscribeToWorkstationTelemetry } from './telemetryService';
 
 const RFC_STATES = {
   0: { name: 'Optimal Study', advice: 'Posture and study environment are optimal', type: 'optimal' },
-  1: { name: 'Low Light (<250 Lux)', advice: 'Workspace too dim! Boosting LED lamp to 100%', type: 'alert' },
+  1: { name: 'Low Light (<200 Lux)', advice: 'Workspace too dim! Boosting LED lamp to 100%', type: 'alert' },
   2: { name: 'Harsh Glare (>750 Lux)', advice: 'Harsh overhead glare! Lowering curtain glare shield to 17 cm (47%)', type: 'alert' },
   3: { name: 'Text Neck (Too Close)', advice: 'Head too close (<28cm)! Straighten neck and sit back', type: 'alert' },
   4: { name: 'Slouching (Too Far)', advice: 'Slouching too far back (>140cm)! Align spine upright', type: 'alert' },
@@ -578,12 +578,12 @@ export default function App() {
 
         {/* Card 4: Ambient Light */}
         <div className={`rounded-2xl p-4 sm:p-5 border flex flex-col justify-between transition-colors shadow-sm min-h-[200px] sm:min-h-[220px] ${
-          telemetry.light < 250 || telemetry.light > 1000 ? 'bg-[#FFF0F2] border-[#FFCBD3]' : 'bg-white border-slate-100'
+          telemetry.light < 200 || telemetry.light > 1000 ? 'bg-[#FFF0F2] border-[#FFCBD3]' : 'bg-white border-slate-100'
         }`}>
           <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
             <div className="flex items-center gap-2.5 font-bold text-base sm:text-lg min-w-0">
               <div className={`p-2 rounded-lg border flex-shrink-0 ${
-                telemetry.light < 250 || telemetry.light > 1000 ? 'bg-[#FFF0F2] text-rose-500 border-[#FFCBD3]' : 'bg-[#E5FDEB] text-[#22C55E] border-green-200'
+                telemetry.light < 200 || telemetry.light > 1000 ? 'bg-[#FFF0F2] text-rose-500 border-[#FFCBD3]' : 'bg-[#E5FDEB] text-[#22C55E] border-green-200'
               }`}>
                 <Sun size={20} />
               </div>
@@ -608,15 +608,15 @@ export default function App() {
 
           <div className="rounded-xl p-2.5 bg-[#F4F7F9] flex flex-col justify-center">
             <div className="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase mb-1">
-              <span>Standard: 270–800 Lux</span>
-              <span className={telemetry.light < 250 ? 'text-amber-600' : telemetry.light > 1000 ? 'text-rose-600' : 'text-slate-500'}>
-                {telemetry.light < 250 ? 'Dim' : telemetry.light > 1000 ? 'Glare' : 'Ideal'}
+              <span>Standard: 200–800 Lux</span>
+              <span className={telemetry.light < 200 ? 'text-amber-600' : telemetry.light > 1000 ? 'text-rose-600' : 'text-slate-500'}>
+                {telemetry.light < 200 ? 'Dim' : telemetry.light > 1000 ? 'Glare' : 'Ideal'}
               </span>
             </div>
             <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
               <div 
                 className={`h-full rounded-full transition-all duration-500 ${
-                  telemetry.light < 250 ? 'bg-amber-500' : telemetry.light > 1000 ? 'bg-rose-500' : 'bg-emerald-500'
+                  telemetry.light < 200 ? 'bg-amber-500' : telemetry.light > 1000 ? 'bg-rose-500' : 'bg-emerald-500'
                 }`}
                 style={{ width: `${Math.min(100, Math.max(5, (telemetry.light / 1200) * 100))}%` }}
               ></div>
